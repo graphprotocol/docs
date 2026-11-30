@@ -2,13 +2,16 @@ name: Pull Request CI/CD
 
 on: pull_request
 
+# Jobs run on the Foundation's public runner pools on forge (gf-public-<vCPUs>, a fresh VM per
+# job): the checks on 4 vCPUs, the image build on 16. The build does not wait for the checks.
+
 env:
   IMAGE: ghcr.io/graphprotocol/graph-docs
 
 jobs:
   lint:
     if: contains(github.head_ref, 'crowdin') == false
-    runs-on: ubuntu-latest
+    runs-on: gf-public-4
     steps:
       - name: Cancel Previous Runs
         uses: styfle/cancel-workflow-action@0.12.1
@@ -31,7 +34,7 @@ jobs:
 
   format:
     if: contains(github.head_ref, 'crowdin') == false
-    runs-on: ubuntu-latest
+    runs-on: gf-public-4
     steps:
       - name: Cancel Previous Runs
         uses: styfle/cancel-workflow-action@0.12.1
@@ -54,7 +57,7 @@ jobs:
 
   typecheck:
     if: contains(github.head_ref, 'crowdin') == false
-    runs-on: ubuntu-latest
+    runs-on: gf-public-4
     steps:
       - name: Cancel Previous Runs
         uses: styfle/cancel-workflow-action@0.12.1
@@ -77,8 +80,7 @@ jobs:
 
   build:
     if: contains(github.head_ref, 'crowdin') == false
-    runs-on: ubuntu-latest
-    needs: [lint, format, typecheck]
+    runs-on: gf-public-16
     steps:
       - name: Cancel Previous Runs
         uses: styfle/cancel-workflow-action@0.12.1
@@ -87,14 +89,6 @@ jobs:
 
       - name: Check out the repo
         uses: actions/checkout@v4
-
-      - name: Set up env
-        uses: the-guild-org/shared-config/setup@v1
-        with:
-          node-version: 22
-
-      - name: Install dependencies
-        run: pnpm install
 
       - name: Build Docker image
         uses: docker/build-push-action@v5
