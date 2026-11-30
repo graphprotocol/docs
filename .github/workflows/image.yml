@@ -1,0 +1,67 @@
+name: Image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+# Builds the docs image, ghcr.io/graphprotocol/graph-docs, and pushes it to ghcr.io; it deploys
+# nothing. The image is the same for every environment: the build takes no environment's values,
+# and each deployment sets the container's ENVIRONMENT (docker-entrypoint.sh). Every run pushes
+# <commit>; only builds of the default branch move latest.
+# Staging runs on stg-apps-us-central1, delivered by Argo CD and Kargo from
+# graphprotocol/graph-infra: Kargo follows latest. A v* tag releases a commit's image under the
+# tag's name (release.yml).
+
+# Runs of one branch build one at a time and in order, so latest only moves forward. A run is not
+# cancelled: every commit it builds keeps its <commit> image, which a release tags.
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/graphprotocol/graph-docs
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: . # required to respect .dockerignore
+          cache-from: type=registry,ref=${{ env.IMAGE }}:latest
+          cache-to: type=inline
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          load: true
+
+      - name: Check the runtime environment
+        run: .github/scripts/check-runtime-env.sh "$IMAGE:$GITHUB_SHA"
+
+      - name: Push Docker image
+        env:
+          LATEST: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          if [ "$LATEST" = true ]; then
+            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
