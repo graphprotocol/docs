@@ -10,18 +10,12 @@ import rehypeUnwrapImages from './dist/mdxPlugins/rehypeUnwrapImages.js'
 import remarkCallouts from './dist/mdxPlugins/remarkCallouts.js'
 import remarkTransformRemoteDocs from './dist/mdxPlugins/remarkTransformRemoteDocs.js'
 
+// Inlined at build time, so the same in every environment. What differs by environment is read in
+// the browser at runtime (src/runtimeEnv.ts).
 const env = {
-  ENVIRONMENT: process.env.ENVIRONMENT,
-  ORIGIN: process.env.ORIGIN,
   BASE_PATH: process.env.BASE_PATH,
   ALGOLIA_API_KEY: process.env.ALGOLIA_API_KEY,
   ALGOLIA_APP_ID: process.env.ALGOLIA_APP_ID,
-  MIXPANEL_TOKEN:
-    process.env.NODE_ENV === 'production'
-      ? process.env.ENVIRONMENT === 'production'
-        ? 'cfeac8baf33c9b4d255f28d57f3c9148' // production
-        : 'e57a9892339b2acfd02943c86b746d32' // staging
-      : '', // local dev (no tracking)
   GOOGLE_ANALYTICS_MEASUREMENT_ID: process.env.NODE_ENV === 'production' ? 'G-5MK48LFNKY' : '',
 }
 

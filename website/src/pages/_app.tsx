@@ -2,6 +2,7 @@ import mixpanel from 'mixpanel-browser'
 import type { AppProps } from 'next/app'
 import NextLink from 'next/link'
 import { DefaultSeo } from 'next-seo'
+import { useEffect, useState } from 'react'
 import googleAnalytics from 'react-ga4'
 
 import {
@@ -16,6 +17,7 @@ import {
 import { CookieBanner } from '@edgeandnode/go'
 
 import { supportedLocales, translations } from '@/i18n'
+import { mixpanelToken } from '@/runtimeEnv'
 
 import '@edgeandnode/gds/style.css'
 import '@docsearch/css'
@@ -32,6 +34,16 @@ const absoluteUrlRegex = /^(?:[a-zA-Z][a-zA-Z\d+.-]*:|\/\/)/
 
 export default function MyApp({ Component, router, pageProps }: AppProps) {
   const { locale } = extractLocaleFromRouter(router, supportedLocales)
+
+  // The origin the page is served from, once mounted, when it is (www.|staging.)thegraph.com: absolute
+  // links to thegraph.com are rewritten to it, so staging's pages link to staging. Until then, as in the
+  // pages rendered at build time, links stay as written, so hydration matches.
+  const [siteOrigin, setSiteOrigin] = useState<string | null>(null)
+  useEffect(() => {
+    if (rootRelativeOrTheGraphUrlRegex.test(window.location.origin)) {
+      setSiteOrigin(window.location.origin)
+    }
+  }, [])
 
   return (
     <>
@@ -78,9 +90,9 @@ export default function MyApp({ Component, router, pageProps }: AppProps) {
               // Also ensure the link includes a locale
               const { locale: pathLocale, pathWithoutLocale } = extractLocaleFromPath(href, supportedLocales)
               href = `/${pathLocale ?? locale ?? defaultLocale}${pathWithoutLocale}`
-            } else if (process.env.ORIGIN && rootRelativeOrTheGraphUrlRegex.test(process.env.ORIGIN)) {
+            } else if (siteOrigin) {
               // If the link is an absolute URL under (staging.)thegraph.com, ensure we don't switch between staging and production
-              href = `${process.env.ORIGIN}${path}`
+              href = `${siteOrigin}${path}`
             }
           } else if (absoluteUrlRegex.test(href)) {
             // If the link is an external URL, default the target to `_blank`
@@ -97,7 +109,7 @@ export default function MyApp({ Component, router, pageProps }: AppProps) {
             app="DOCS"
             mixpanel={{
               sdk: mixpanel,
-              token: process.env.MIXPANEL_TOKEN ?? null,
+              token: mixpanelToken(),
             }}
             googleAnalytics={{
               sdk: googleAnalytics,
