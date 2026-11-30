@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - v*
+
+# A v* tag of a commit on the default branch, once the checks pass, gets an image tag of the same
+# name: ghcr.io/graphprotocol/graph-docs:<tag> is the digest the default branch's build pushed as
+# <commit> (image.yml), nothing rebuilt. A version tag never moves to another image, and tags never
+# move latest. Production Kargo follows these version tags (graphprotocol/graph-infra).
+# ci-cd-production.yml still builds and deploys production from the same tags, separately.
+
+# Releases run one at a time, and none is cancelled.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/graphprotocol/graph-docs
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up env
+        uses: the-guild-org/shared-config/setup@v1
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Check formatting
+        run: pnpm prettier:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: [checks]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$GITHUB_REF_NAME" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "$GITHUB_REF_NAME is not a valid image tag." >&2
+            exit 1
+          fi
+
+      - name: Check out the repo
+        uses: actions/checkout@v4
+        with:
+          # The default branch's history, to check the release is on it.
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Check the release is on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
+            echo "$GITHUB_REF_NAME ($GITHUB_SHA) is not on $DEFAULT_BRANCH; only its commits are released." >&2
+            exit 1
+          fi
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the image
+        run: |
+          set -o pipefail
+          tag=$GITHUB_REF_NAME
+          error=$(mktemp)
+          # Prints the digest of $1; fails on any registry error, "not found" included.
+          digest() {
+            docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$1" 2> "$error"
+          }
+          not_found() {
+            grep -qiE 'not found|manifest unknown' "$error"
+          }
+          # The default branch's build of the commit may still be running when the tag arrives:
+          # wait for its image, up to 40 minutes.
+          attempt=0
+          until source=$(digest "$IMAGE:$GITHUB_SHA"); do
+            if ! not_found; then
+              cat "$error" >&2
+              exit 1
+            fi
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 80 ]; then
+              echo "$IMAGE:$GITHUB_SHA does not exist: the default branch's build of $GITHUB_SHA pushes it (image.yml)." >&2
+              exit 1
+            fi
+            sleep 30
+          done
+          if current=$(digest "$IMAGE:$tag"); then
+            if [ "$current" != "$source" ]; then
+              echo "$IMAGE:$tag is already $current, not $source ($GITHUB_SHA); a version tag never moves." >&2
+              exit 1
+            fi
+            echo "$IMAGE:$tag is already $source ($GITHUB_SHA)."
+            exit 0
+          elif ! not_found; then
+            cat "$error" >&2
+            exit 1
+          fi
+          # A carbon copy of the manifest: the version tag gets the commit image's digest.
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$source"
+          [ "$(digest "$IMAGE:$tag")" = "$source" ] || { echo "$IMAGE:$tag is not $source" >&2; exit 1; }
+          echo "$IMAGE:$tag: $source ($GITHUB_SHA)"
