@@ -112,6 +112,9 @@ const withNextra = nextra({
 export default withNextra({
   env,
   output: 'export',
+  // A static export serves no Node.js server, so it needs no file traces: tracing would take most
+  // of the build and its files never reach `out`.
+  outputFileTracing: false,
   distDir: process.env.NODE_ENV === 'production' ? '../out/docs' : undefined,
   experimental: {
     // Fix scroll restoration (see https://github.com/vercel/next.js/issues/37893#issuecomment-1221335543)
