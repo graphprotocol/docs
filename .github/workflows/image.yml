@@ -17,8 +17,11 @@ on:
 # The build runs on the Foundation's public runner pool gf-public-8 on forge (8 vCPUs, a fresh VM
 # per job).
 
-# Runs of one branch build one at a time and in order, so latest only moves forward. A run is not
-# cancelled: every commit it builds keeps its <commit> image, which a release tags.
+# Runs of one branch build one at a time and in order. A run is not cancelled: every commit it
+# builds keeps its <commit> image, which a release tags. latest only moves forward, also when an
+# older run is re-run: to the branch's tip, or to a descendant of latest's commit.
+# Registry and git calls retry GitHub's transient failures (.github/scripts/registry.sh), and a
+# failed run is re-run once on its own (rerun.yml); running it again is safe.
 concurrency:
   group: image-${{ github.ref }}
   cancel-in-progress: false
@@ -36,6 +39,10 @@ jobs:
     steps:
       - name: Check out the repo
         uses: actions/checkout@v4
+        with:
+          # The default branch's history, to move latest only forward.
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -62,9 +69,11 @@ jobs:
       - name: Push Docker image
         env:
           LATEST: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          docker push "$IMAGE:$GITHUB_SHA"
+          . .github/scripts/registry.sh
+          registry_push "$IMAGE:$GITHUB_SHA"
           if [ "$LATEST" = true ]; then
-            docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
-            docker push "$IMAGE:latest"
+            # A carbon copy of the manifest: latest gets the commit image's digest.
+            registry_move_latest "$IMAGE" "$GITHUB_SHA" "$DEFAULT_BRANCH"
           fi
