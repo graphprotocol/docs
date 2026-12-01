@@ -13,6 +13,9 @@ on:
 
 # Both jobs run on the Foundation's public runner pool gf-public-4 on forge.
 
+# Registry and git calls retry GitHub's transient failures (.github/scripts/registry.sh), and a
+# failed run is re-run once on its own (rerun.yml): a release run again tags nothing twice.
+
 # Releases run one at a time, and none is cancelled.
 concurrency:
   group: release
@@ -78,7 +81,8 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          git fetch --no-tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
+          . .github/scripts/registry.sh
+          retry git fetch --no-tags origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH"
           if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
             echo "$GITHUB_REF_NAME ($GITHUB_SHA) is not on $DEFAULT_BRANCH; only its commits are released." >&2
             exit 1
@@ -93,43 +97,38 @@ jobs:
 
       - name: Tag the image
         run: |
-          set -o pipefail
+          . .github/scripts/registry.sh
           tag=$GITHUB_REF_NAME
-          error=$(mktemp)
-          # Prints the digest of $1; fails on any registry error, "not found" included.
-          digest() {
-            docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$1" 2> "$error"
-          }
-          not_found() {
-            grep -qiE 'not found|manifest unknown' "$error"
-          }
           # The default branch's build of the commit may still be running when the tag arrives:
-          # wait for its image, up to 40 minutes.
-          attempt=0
-          until source=$(digest "$IMAGE:$GITHUB_SHA"); do
-            if ! not_found; then
-              cat "$error" >&2
-              exit 1
-            fi
-            attempt=$((attempt + 1))
-            if [ "$attempt" -ge 80 ]; then
-              echo "$IMAGE:$GITHUB_SHA does not exist: the default branch's build of $GITHUB_SHA pushes it (image.yml)." >&2
-              exit 1
-            fi
+          # wait for its image, up to 40 minutes. Other registry errors are retried
+          # (.github/scripts/registry.sh), then stop the run.
+          for attempt in $(seq 80); do
+            status=0
+            source=$(registry_digest "$IMAGE:$GITHUB_SHA") || status=$?
+            [ "$status" -eq 2 ] || break
             sleep 30
           done
-          if current=$(digest "$IMAGE:$tag"); then
-            if [ "$current" != "$source" ]; then
-              echo "$IMAGE:$tag is already $current, not $source ($GITHUB_SHA); a version tag never moves." >&2
+          case $status in
+            0) ;;
+            2)
+              echo "$IMAGE:$GITHUB_SHA does not exist: the default branch's build of $GITHUB_SHA pushes it (image.yml)." >&2
               exit 1
-            fi
-            echo "$IMAGE:$tag is already $source ($GITHUB_SHA)."
-            exit 0
-          elif ! not_found; then
-            cat "$error" >&2
-            exit 1
-          fi
+              ;;
+            *) exit 1 ;;
+          esac
+          status=0
+          current=$(registry_digest "$IMAGE:$tag") || status=$?
+          case $status in
+            0)
+              if [ "$current" != "$source" ]; then
+                echo "$IMAGE:$tag is already $current, not $source ($GITHUB_SHA); a version tag never moves." >&2
+                exit 1
+              fi
+              echo "$IMAGE:$tag is already $source ($GITHUB_SHA)."
+              exit 0
+              ;;
+            2) ;;
+            *) exit 1 ;;
+          esac
           # A carbon copy of the manifest: the version tag gets the commit image's digest.
-          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$IMAGE@$source"
-          [ "$(digest "$IMAGE:$tag")" = "$source" ] || { echo "$IMAGE:$tag is not $source" >&2; exit 1; }
-          echo "$IMAGE:$tag: $source ($GITHUB_SHA)"
+          registry_copy "$IMAGE@$source" "$IMAGE:$tag"
