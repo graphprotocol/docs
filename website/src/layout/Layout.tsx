@@ -351,6 +351,7 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
     description: frontMatter.description,
     canonical: canonicalUrl,
     openGraph: {
+      url: canonicalUrl,
       title: frontMatter.title,
       images: socialImage ? [{ url: socialImage }] : undefined,
     },

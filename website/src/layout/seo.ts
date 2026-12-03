@@ -1,4 +1,4 @@
-/** The absolute URL of the docs' home page (without its locale). Canonical URLs are built from it. */
+/** The absolute URL of the docs' home page (without its locale). Canonical URLs and `og:url` are built from it. */
 export const DOCS_URL = 'https://thegraph.com/docs'
 
 /**
