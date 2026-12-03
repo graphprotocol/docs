@@ -95,15 +95,25 @@ type PageStructuredDataOptions = {
   headline?: string
   description?: string
   image?: string | null
+  /** ISO 8601 date the page's content last changed */
+  dateModified?: string
 }
 
 /** Builds a `TechArticle` for a docs page */
-export const getTechArticle = ({ locale, canonicalUrl, headline, description, image }: PageStructuredDataOptions) => ({
+export const getTechArticle = ({
+  locale,
+  canonicalUrl,
+  headline,
+  description,
+  image,
+  dateModified,
+}: PageStructuredDataOptions) => ({
   '@context': 'https://schema.org',
   '@type': 'TechArticle',
   ...(headline ? { headline } : {}),
   ...(description ? { description } : {}),
   ...(image ? { image } : {}),
+  ...(dateModified ? { dateModified } : {}),
   url: canonicalUrl,
   mainEntityOfPage: canonicalUrl,
   inLanguage: locale,
