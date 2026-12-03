@@ -66,6 +66,7 @@ import {
 import { useI18n } from '@/i18n'
 
 import { MDXContent } from './MDXContent'
+import { getCanonicalUrl } from './seo'
 import { type FrontMatter, LayoutContext, type TemplateOptions, templateOptionsSchema } from './shared'
 
 const removeBasePathFromUrl = (url: string) => url.substring((process.env.BASE_PATH ?? '').length)
@@ -341,9 +342,14 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
       ? // TODO: Use `vercel/og` instead
         `https://thegraph-docs-opengraph-image.the-guild.dev?title=${encodeURI(frontMatter.title)}`
       : null)
+  // The 404 page is served for every missing URL, so it has no URL of its own to declare
+  const notFound = router.pathname === '/[locale]/[...404]'
+  // `fsPath` is the page's path without its query string or hash, in the pages rendered at build time as in the browser
+  const canonicalUrl = notFound ? undefined : getCanonicalUrl(fsPath)
   let seo: NextSeoProps = {
     title: `${frontMatter.title ? `${frontMatter.title} | ` : ''}Docs | The Graph`,
     description: frontMatter.description,
+    canonical: canonicalUrl,
     openGraph: {
       title: frontMatter.title,
       images: socialImage ? [{ url: socialImage }] : undefined,
