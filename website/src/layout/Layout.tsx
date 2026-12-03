@@ -1,5 +1,6 @@
 import { useMap } from '@react-hookz/web'
 import merge from 'lodash/merge'
+import Head from 'next/head'
 import NextImage from 'next/image'
 import { NextSeo, type NextSeoProps } from 'next-seo'
 import type { NextraThemeLayoutProps } from 'nextra'
@@ -66,7 +67,7 @@ import {
 import { useI18n } from '@/i18n'
 
 import { MDXContent } from './MDXContent'
-import { getCanonicalUrl } from './seo'
+import { getBreadcrumbList, getCanonicalUrl, getTechArticle, getWebSite, serializeJsonLd } from './seo'
 import { type FrontMatter, LayoutContext, type TemplateOptions, templateOptionsSchema } from './shared'
 
 const removeBasePathFromUrl = (url: string) => url.substring((process.env.BASE_PATH ?? '').length)
@@ -360,6 +361,33 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
     seo = merge(seo, frontMatter.seo)
   }
 
+  const structuredData: object[] = []
+  if (canonicalUrl) {
+    const structuredDataOptions = {
+      locale,
+      canonicalUrl,
+      headline: seo.openGraph?.title ?? frontMatter.title,
+      description: seo.description,
+      image: socialImage,
+    }
+    if (fsPath === `/${locale}`) {
+      structuredData.push(getWebSite(structuredDataOptions))
+    } else {
+      structuredData.push(getTechArticle(structuredDataOptions))
+      const breadcrumbList = getBreadcrumbList({
+        locale,
+        activePath: normalizedPages.activePath,
+        parentRouteKey: frontMatter.parentRouteKey,
+        flatDocsDirectories: normalizedPages.flatDocsDirectories,
+        currentTitle: frontMatter.title,
+        canonicalUrl,
+      })
+      if (breadcrumbList) {
+        structuredData.push(breadcrumbList)
+      }
+    }
+  }
+
   const template: TemplateOptions = templateOptionsSchema.parse({
     type: 'default',
     ...(typeof frontMatter.template === 'object' ? frontMatter.template : {}),
@@ -382,6 +410,16 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
       }}
     >
       <NextSeo {...seo} />
+      <Head>
+        {structuredData.map((data, index) => (
+          <script
+            key={`json-ld-${index}`}
+            type="application/ld+json"
+            // eslint-disable-next-line react/no-danger
+            dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
+          />
+        ))}
+      </Head>
 
       <div
         className={`
