@@ -53,7 +53,6 @@ export default function MyApp({ Component, router, pageProps }: AppProps) {
         openGraph={{
           type: 'website',
           locale: locale ?? defaultLocale,
-          url: 'https://thegraph.com/',
           siteName: 'The Graph',
           images: [
             {

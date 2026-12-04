@@ -4,10 +4,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import config from '../next.config.js'
+import sitemapConfig from '../next-sitemap.config.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-const sitemapPath = path.join(__dirname, '..', 'public', 'sitemap.xml')
+const sitemapPath = path.join(__dirname, '..', sitemapConfig.outDir, 'sitemap.xml')
 const lockfilePath = path.join(__dirname, '..', 'route-lockfile.txt')
 
 async function main() {
@@ -15,7 +16,8 @@ async function main() {
 
   const d = parser.parse(await fs.readFile(sitemapPath, 'utf8'))
 
-  const routes = d.urlset.url.map((url) => url.loc.replace(/^\//, ''))
+  // Keep the lockfile's site-relative format (`/en/...`) whatever the sitemap's absolute site URL
+  const routes = d.urlset.url.map((url) => url.loc.slice(sitemapConfig.siteUrl.length))
 
   const redirectsPointingToNonExistingStuff = []
 

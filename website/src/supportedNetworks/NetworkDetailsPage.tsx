@@ -1,4 +1,7 @@
-import { ExperimentalCopyButton, ExperimentalDescriptionList, ExperimentalLink } from '@edgeandnode/gds'
+import { MDXProvider } from 'nextra/mdx'
+import type { ComponentProps } from 'react'
+
+import { classNames, ExperimentalCopyButton, ExperimentalDescriptionList, ExperimentalLink } from '@edgeandnode/gds'
 import { NetworkIcon } from '@edgeandnode/go'
 
 import { Card, Heading, TimeIcon } from '@/components'
@@ -32,6 +35,29 @@ const SUBSTREAMS_PROVIDERS: { match: string; name: string; href: string }[] = [
   { match: 'streamingfast.io', name: 'The Graph Market', href: 'https://thegraph.market/' },
   { match: 'pinax.network', name: 'Pinax Network', href: 'https://pinax.network/' },
 ]
+
+// The custom content's first heading is the page's H1. Content styles only target `h2` and below, so
+// style it like the `h2` it replaced, and keep the anchor id that heading had (Nextra only adds ids from `h2`).
+function CustomContentH1({ className, id, children, ...props }: ComponentProps<'h1'>) {
+  const slug =
+    id ??
+    (typeof children === 'string'
+      ? children
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}\s-]/gu, '')
+          .trim()
+          .replace(/\s+/g, '-')
+      : undefined)
+  return (
+    <Heading.H1
+      id={slug}
+      className={classNames(['text-heading-medium relative mb-3 mt-12 text-white xs:text-heading-large', className])}
+      {...props}
+    >
+      {children}
+    </Heading.H1>
+  )
+}
 
 export default function NetworkDetailsPage({ network }: { network: SupportedNetwork }) {
   const { t } = useI18n()
@@ -68,7 +94,12 @@ export default function NetworkDetailsPage({ network }: { network: SupportedNetw
     <div className="col-[container]">
       <div className="mb-5 mt-12 flex flex-col gap-3">
         <NetworkIcon network={network} variant={network.iconVariant} size={10} />
-        <h2 className="text-heading-medium mt-0 text-white xs:text-heading-large">{network.fullName}</h2>
+        {/* The page's H1 is the first heading of the network's custom content; without any, it's the name */}
+        {CustomContent ? (
+          <h2 className="text-heading-medium mt-0 text-white xs:text-heading-large">{network.fullName}</h2>
+        ) : (
+          <h1 className="text-heading-medium mt-0 text-white xs:text-heading-large">{network.fullName}</h1>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-4">
@@ -159,7 +190,9 @@ export default function NetworkDetailsPage({ network }: { network: SupportedNetw
         <>
           <div className="mb-16 mt-8">
             <NetworkContext.Provider value={network}>
-              <CustomContent />
+              <MDXProvider components={{ h1: CustomContentH1 }}>
+                <CustomContent />
+              </MDXProvider>
             </NetworkContext.Provider>
           </div>
           <hr />

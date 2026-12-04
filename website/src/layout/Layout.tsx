@@ -1,5 +1,6 @@
 import { useMap } from '@react-hookz/web'
 import merge from 'lodash/merge'
+import Head from 'next/head'
 import NextImage from 'next/image'
 import { NextSeo, type NextSeoProps } from 'next-seo'
 import type { NextraThemeLayoutProps } from 'nextra'
@@ -66,6 +67,7 @@ import {
 import { useI18n } from '@/i18n'
 
 import { MDXContent } from './MDXContent'
+import { getBreadcrumbList, getCanonicalUrl, getTechArticle, getWebSite, serializeJsonLd } from './seo'
 import { type FrontMatter, LayoutContext, type TemplateOptions, templateOptionsSchema } from './shared'
 
 const removeBasePathFromUrl = (url: string) => url.substring((process.env.BASE_PATH ?? '').length)
@@ -341,16 +343,55 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
       ? // TODO: Use `vercel/og` instead
         `https://thegraph-docs-opengraph-image.the-guild.dev?title=${encodeURI(frontMatter.title)}`
       : null)
+  // The 404 page is served for every missing URL, so it has no URL of its own to declare
+  const notFound = router.pathname === '/[locale]/[...404]'
+  // `fsPath` is the page's path without its query string or hash, in the pages rendered at build time as in the browser
+  const canonicalUrl = notFound ? undefined : getCanonicalUrl(fsPath)
   let seo: NextSeoProps = {
     title: `${frontMatter.title ? `${frontMatter.title} | ` : ''}Docs | The Graph`,
     description: frontMatter.description,
+    canonical: canonicalUrl,
     openGraph: {
+      url: canonicalUrl,
       title: frontMatter.title,
       images: socialImage ? [{ url: socialImage }] : undefined,
     },
   }
   if (frontMatter.seo) {
     seo = merge(seo, frontMatter.seo)
+  }
+
+  // Nextra reads `timestamp` from the git history of the page's file, so it is only set when the build can see
+  // `.git` (see .dockerignore). Pages built from a template (`[locale]/...`: home, network pages, 404) would get
+  // the template's date rather than their content's, so they get none.
+  const lastUpdated = timestamp && !filePath.includes('[') ? new Date(timestamp) : null
+
+  const structuredData: object[] = []
+  if (canonicalUrl) {
+    const structuredDataOptions = {
+      locale,
+      canonicalUrl,
+      headline: seo.openGraph?.title ?? frontMatter.title,
+      description: seo.description,
+      image: socialImage,
+      dateModified: lastUpdated?.toISOString(),
+    }
+    if (fsPath === `/${locale}`) {
+      structuredData.push(getWebSite(structuredDataOptions))
+    } else {
+      structuredData.push(getTechArticle(structuredDataOptions))
+      const breadcrumbList = getBreadcrumbList({
+        locale,
+        activePath: normalizedPages.activePath,
+        parentRouteKey: frontMatter.parentRouteKey,
+        flatDocsDirectories: normalizedPages.flatDocsDirectories,
+        currentTitle: frontMatter.title,
+        canonicalUrl,
+      })
+      if (breadcrumbList) {
+        structuredData.push(breadcrumbList)
+      }
+    }
   }
 
   const template: TemplateOptions = templateOptionsSchema.parse({
@@ -364,8 +405,7 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
         filePath,
         frontMatter,
         template,
-        // TODO: Why is `timestamp` undefined?
-        lastUpdated: timestamp ? new Date(timestamp) : null,
+        lastUpdated,
         readingTime: readingTime && readingTime.minutes > 1 ? readingTime : null,
         remotePageUrl: frontMatter.remotePageUrl || null,
         // TODO: Replace the following by a more cleaned up `navigation` object
@@ -375,6 +415,16 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
       }}
     >
       <NextSeo {...seo} />
+      <Head>
+        {structuredData.map((data, index) => (
+          <script
+            key={`json-ld-${index}`}
+            type="application/ld+json"
+            // eslint-disable-next-line react/no-danger
+            dangerouslySetInnerHTML={{ __html: serializeJsonLd(data) }}
+          />
+        ))}
+      </Head>
 
       <div
         className={`
