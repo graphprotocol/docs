@@ -18,8 +18,13 @@ export const getCanonicalUrl = (route: string) => {
 /** Serializes JSON-LD for a `<script>` tag, escaping `<` so the content can never close the tag. */
 export const serializeJsonLd = (data: object) => JSON.stringify(data).replace(/</g, '\\u003c')
 
+/**
+ * The Graph, as declared by the `Organization` JSON-LD on https://thegraph.com/. The shared `@id` ties the docs'
+ * structured data to that entity, and `name` and `url` keep it valid where the home page isn't read.
+ */
 const organization = {
   '@type': 'Organization',
+  '@id': 'https://thegraph.com/#organization',
   name: 'The Graph',
   url: 'https://thegraph.com/',
 }
@@ -97,6 +102,8 @@ type PageStructuredDataOptions = {
   image?: string | null
   /** ISO 8601 date the page's content last changed */
   dateModified?: string
+  /** ISO 8601 date the page's file was first added */
+  datePublished?: string
 }
 
 /** Builds a `TechArticle` for a docs page */
@@ -107,13 +114,16 @@ export const getTechArticle = ({
   description,
   image,
   dateModified,
+  datePublished,
 }: PageStructuredDataOptions) => ({
   '@context': 'https://schema.org',
   '@type': 'TechArticle',
   ...(headline ? { headline } : {}),
   ...(description ? { description } : {}),
   ...(image ? { image } : {}),
+  ...(datePublished ? { datePublished } : {}),
   ...(dateModified ? { dateModified } : {}),
+  author: organization,
   url: canonicalUrl,
   mainEntityOfPage: canonicalUrl,
   inLanguage: locale,

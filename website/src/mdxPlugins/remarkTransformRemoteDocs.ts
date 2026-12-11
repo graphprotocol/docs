@@ -3,7 +3,7 @@ import path from 'node:path'
 import { EXIT, visit } from 'unist-util-visit'
 import type { VFile } from 'vfile'
 
-import { ENGLISH_PAGES_DIRECTORY, REMOTE_DOCS_REPOS } from '../remoteDocs'
+import { ENGLISH_PAGES_DIRECTORY, getRemoteDocsDescription, REMOTE_DOCS_REPOS } from '../remoteDocs'
 
 const EXTERNAL_LINK_REGEX = /^(https?:)?\/\//
 
@@ -49,6 +49,7 @@ export default function remarkTransformRemoteDocs() {
       const yamlNode = node as unknown as Yaml
       yamlNode.type = 'yaml'
       yamlNode.value = `title: "${firstChild.value}"
+description: ${JSON.stringify(getRemoteDocsDescription(docsAbsolutePath, firstChild.value))}
 remotePageUrl: https://github.com/${repo.user}/${repo.name}/tree/${repo.branch}/${repo.docsPath}${docsRelativePath}`
       // @ts-expect-error: Removing heading properties when converting to YAML
       delete yamlNode.depth

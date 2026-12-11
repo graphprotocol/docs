@@ -1,6 +1,7 @@
 // @ts-check
 
 import nextra from 'nextra'
+import fs from 'node:fs'
 import rehypeMdxCodeProps from 'rehype-mdx-code-props'
 
 import { defaultLocale, translate } from '@edgeandnode/gds'
@@ -10,10 +11,21 @@ import rehypeUnwrapImages from './dist/mdxPlugins/rehypeUnwrapImages.js'
 import remarkCallouts from './dist/mdxPlugins/remarkCallouts.js'
 import remarkTransformRemoteDocs from './dist/mdxPlugins/remarkTransformRemoteDocs.js'
 
+/** @returns {string} */
+function readPageDates() {
+  try {
+    return JSON.stringify(JSON.parse(fs.readFileSync(new URL('./.generated/page-dates.json', import.meta.url), 'utf8')))
+  } catch {
+    return '{}'
+  }
+}
+
 // Inlined at build time, so the same in every environment. What differs by environment is read in
 // the browser at runtime (src/runtimeEnv.ts).
 const env = {
   BASE_PATH: process.env.BASE_PATH,
+  // Each page's content dates, written by scripts/page-dates.mjs before every build (see src/layout/pageDates.ts)
+  PAGE_DATES: readPageDates(),
   ALGOLIA_API_KEY: process.env.ALGOLIA_API_KEY,
   ALGOLIA_APP_ID: process.env.ALGOLIA_APP_ID,
   GOOGLE_ANALYTICS_MEASUREMENT_ID: process.env.NODE_ENV === 'production' ? 'G-5MK48LFNKY' : '',
