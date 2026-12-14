@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const sitemapPath = path.join(__dirname, '..', sitemapConfig.outDir, 'sitemap.xml')
 const lockfilePath = path.join(__dirname, '..', 'route-lockfile.txt')
+const llmsTxtPath = path.join(__dirname, '..', 'public', 'llms.txt')
 
 async function main() {
   const parser = new XMLParser()
@@ -43,6 +44,21 @@ async function main() {
   */
 
   await fs.writeFile(lockfilePath, routes.sort().join('\n') + '\n', 'utf8')
+
+  // Every docs page that llms.txt links to must be a page in the sitemap, not a redirect or a 404
+  const sitemapUrls = new Set(d.urlset.url.map((url) => url.loc))
+  const llmsTxt = await fs.readFile(llmsTxtPath, 'utf8')
+  const missing = [...llmsTxt.matchAll(/https:\/\/thegraph\.com\/docs\/[^\s)]*/g)]
+    .map(([url]) => url.replace(/[.,;:]+$/, ''))
+    .filter((url) => !url.endsWith('/sitemap.xml') && !sitemapUrls.has(url))
+  if (missing.length) {
+    throw new Error(
+      `public/llms.txt links to URLs that are not in the sitemap:\n${missing.map((url) => `- ${url}`).join('\n')}`,
+    )
+  }
 }
 
-main()
+main().catch((error) => {
+  console.error(error.message)
+  process.exit(1)
+})

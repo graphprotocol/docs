@@ -67,6 +67,7 @@ import {
 import { useI18n } from '@/i18n'
 
 import { MDXContent } from './MDXContent'
+import { getPageDates } from './pageDates'
 import { getBreadcrumbList, getCanonicalUrl, getTechArticle, getWebSite, serializeJsonLd } from './seo'
 import { type FrontMatter, LayoutContext, type TemplateOptions, templateOptionsSchema } from './shared'
 
@@ -77,7 +78,7 @@ const DocSearchHit = ({ hit, children }: { hit: { url: string }; children?: Reac
 )
 
 export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<FrontMatter>) {
-  const { filePath, frontMatter, pageMap, readingTime, timestamp } = pageOpts
+  const { filePath, frontMatter, pageMap, readingTime } = pageOpts
   const fsPath = useFSRoute()
   const normalizedPages = normalizePages({
     list: pageMap,
@@ -351,6 +352,8 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
     title: `${frontMatter.title ? `${frontMatter.title} | ` : ''}Docs | The Graph`,
     description: frontMatter.description,
     canonical: canonicalUrl,
+    // The 404 page must never be indexed, whatever URL it is served at
+    noindex: notFound,
     openGraph: {
       url: canonicalUrl,
       title: frontMatter.title,
@@ -361,10 +364,11 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
     seo = merge(seo, frontMatter.seo)
   }
 
-  // Nextra reads `timestamp` from the git history of the page's file, so it is only set when the build can see
-  // `.git` (see .dockerignore). Pages built from a template (`[locale]/...`: home, network pages, 404) would get
-  // the template's date rather than their content's, so they get none.
-  const lastUpdated = timestamp && !filePath.includes('[') ? new Date(timestamp) : null
+  // When the page's content (not just its front matter) last changed, from scripts/page-dates.mjs, which reads
+  // the git history of `src/pages/en`. Pages built from a template (`[locale]/...`: home, network pages, 404)
+  // have no file of their own there, so they get no date.
+  const pageDates = filePath.includes('[') ? { modified: null, published: null } : getPageDates(fsPath)
+  const lastUpdated = pageDates.modified
 
   const structuredData: object[] = []
   if (canonicalUrl) {
@@ -375,6 +379,7 @@ export default function Layout({ pageOpts, children }: NextraThemeLayoutProps<Fr
       description: seo.description,
       image: socialImage,
       dateModified: lastUpdated?.toISOString(),
+      datePublished: pageDates.published?.toISOString(),
     }
     if (fsPath === `/${locale}`) {
       structuredData.push(getWebSite(structuredDataOptions))

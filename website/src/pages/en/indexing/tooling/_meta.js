@@ -1,5 +1,7 @@
+import titles from './_meta-titles.json'
+
 export default {
   firehose: '',
-  'graph-node': '',
+  'graph-node': titles['graph-node'] ?? '',
   graphcast: 'GraphCast',
 }
