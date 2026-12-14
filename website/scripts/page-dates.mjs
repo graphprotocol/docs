@@ -12,10 +12,12 @@
 // Without the full git history (a shallow clone, or no git at all), the map is empty and pages get no
 // date, so the build still passes.
 
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { REMOTE_DOCS_REPOS } from '../dist/remoteDocs/index.js'
 
 const websiteDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pagesDir = path.join(websiteDir, 'src/pages/en')
@@ -77,69 +79,46 @@ const listPages = (dir) =>
     return /\.mdx?$/.test(entry.name) ? [fullPath] : []
   })
 
-const pages = listPages(pagesDir).sort()
+// Pages synced from other repos by `fetch-remote-docs` (graph-ts, graph-client) are overwritten before the
+// Docker build, so this repo's history doesn't say when their content changed. Like the network pages, they get
+// no dates until those come from the upstream repos.
+const remoteBasePaths = REMOTE_DOCS_REPOS.map((repo) => path.join(pagesDir, repo.basePath))
+// Only `.md` files are fetched; the `.mdx` pages next to them (e.g. graph-ts's API reference) are written here.
+const isRemotePage = (file) => file.endsWith('.md') && remoteBasePaths.some((basePath) => file.startsWith(basePath))
 
-// Each page's history, newest first, with the file's path at each commit (`--follow` tracks renames)
+const pages = listPages(pagesDir)
+  .filter((file) => !isRemotePage(file))
+  .sort()
+
+/** Whether two paths are the same page, ignoring the locale folder (`.../pages/nl/x.mdx` and `.../pages/en/x.mdx`) */
+const isSamePage = (a = '', b = '') => {
+  const normalize = (file) => file.replace(/(^|\/)pages\/[a-z]{2}(?:-[A-Z]{2})?\//, '$1pages/en/')
+  return normalize(a) === normalize(b)
+}
+
+// Each page's history, newest first, with the file's path at each commit. `--follow` tracks renames, but it
+// also follows copies: a page that started as a copy of another file (status `C`) would inherit that file's
+// history and publication date. So the history stops at a copy of another page. (It goes on past an `A`: a
+// page that was removed and added back, like the TAP guide, keeps its first publication date.)
 const histories = new Map()
 for (const file of pages) {
   const repoPath = path.relative(repoRoot, file).split(path.sep).join('/')
-  const log = git(['log', '--follow', '--format=%x00%H %cI', '--name-only', '--', repoPath], { cwd: repoRoot })
-  const commits = log
-    .split('\0')
-    .filter(Boolean)
-    .map((chunk) => {
-      const [header, ...rest] = chunk.trim().split('\n')
-      const [sha, date] = header.split(' ')
-      return { sha, date, path: rest.find(Boolean) ?? repoPath }
-    })
+  const log = git(['log', '--follow', '--format=%x00%H %cI', '--name-status', '--', repoPath], { cwd: repoRoot })
+  const commits = []
+  for (const chunk of log.split('\0').filter(Boolean)) {
+    const [header, ...rest] = chunk.trim().split('\n')
+    const [sha, date] = header.split(' ')
+    // `M<TAB>path`, `A<TAB>path`, `R099<TAB>old<TAB>new` or `C053<TAB>source<TAB>new`
+    const [status = '', ...paths] = (rest.find(Boolean) ?? '').split('\t')
+    commits.push({ sha, date, path: paths[paths.length - 1] || repoPath })
+    // A copy of the same page in another locale (translations used to live in `pages/<locale>/`) is still this
+    // page, so its history goes on. A copy of any other page is where this page started.
+    if (status.startsWith('C') && !isSamePage(paths[0], paths[1])) break
+  }
   histories.set(file, commits)
 }
 
-// In a partial clone (`--filter=blob:none`, as in the image workflow), fetch every blob needed below in
-// one request rather than one request per blob.
 const specs = [...histories.values()].flatMap((commits) => commits.map(({ sha, path }) => `${sha}:${path}`))
-const isPartialClone = (() => {
-  try {
-    return git(['config', '--get', 'remote.origin.promisor'], { stdio: ['ignore', 'pipe', 'ignore'] }).trim() === 'true'
-  } catch {
-    return false
-  }
-})()
-if (isPartialClone) {
-  try {
-    const oids = git(['cat-file', '--batch-check=%(objectname)', '--buffer'], {
-      cwd: repoRoot,
-      input: specs.join('\n') + '\n',
-      env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
-    })
-      .split('\n')
-      .filter((line) => /^[0-9a-f]{40,64}$/.test(line))
-    const missing = spawnSync('git', ['cat-file', '--batch-check', '--buffer'], {
-      cwd: repoRoot,
-      input: oids.join('\n') + '\n',
-      encoding: 'utf8',
-      env: { ...process.env, GIT_NO_LAZY_FETCH: '1' },
-    })
-      .stdout.split('\n')
-      .filter((line) => line.endsWith(' missing'))
-      .map((line) => line.split(' ')[0])
-    if (missing.length) {
-      console.log(`page-dates: fetching ${missing.length} blobs from the partial clone's remote`)
-      git(
-        ['-c', 'fetch.negotiationAlgorithm=noop', 'fetch', 'origin', '--no-tags', '--no-write-fetch-head', '--stdin'],
-        {
-          cwd: repoRoot,
-          input: missing.join('\n') + '\n',
-          stdio: ['pipe', 'ignore', 'inherit'],
-        },
-      )
-    }
-  } catch (error) {
-    console.warn(
-      `⚠️  page-dates: could not prefetch blobs (${error.message.split('\n')[0]}); git will fetch them one by one.`,
-    )
-  }
-}
 
 // Read every version of every page in one `git cat-file` process
 const contents = new Map()
