@@ -4,4 +4,5 @@ export default {
   overview: '',
   'graph-foundation': titles['graph-foundation'] ?? '',
   graphops: '',
+  ormi: titles['ormi'] ?? '',
 }
