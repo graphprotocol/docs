@@ -27,7 +27,8 @@ if printf '%s\n' "$config_env" | grep -E '^(ENVIRONMENT|ORIGIN)='; then
 fi
 
 for environment in staging production; do
-  container=$("$docker" run -d -e ENVIRONMENT="$environment" -p 127.0.0.1::80 "$image")
+  # nginx binds port 80 as uid 101, which the runtime must allow; the sysctl states that here.
+  container=$("$docker" run -d --sysctl net.ipv4.ip_unprivileged_port_start=0 -e ENVIRONMENT="$environment" -p 127.0.0.1::80 "$image")
   port=$("$docker" port "$container" 80/tcp | head -n 1 | sed 's/.*://')
   expected="<head><script>window.__DOCS_ENV__={\"ENVIRONMENT\":\"$environment\"}</script>"
   for path in /docs/en/ /docs/en/about/; do
