@@ -35,3 +35,8 @@ pnpm dev
 ```
 
 That’s it! Go to http://localhost:3000/docs to see it in action. Any change you make to a file in `website/src/pages` should be refreshed automatically in your browser.
+
+## Integrated References
+
+- [`external/atom-io/README.md`](./external/atom-io/README.md) — archived from [`tojin12341za/atom.io`](https://github.com/tojin12341za/atom.io) (see [`external/atom-io/SOURCE.md`](./external/atom-io/SOURCE.md)).
+- [`tojin12341za/master-unified-hub`](https://github.com/tojin12341za/master-unified-hub) — unified architecture hub and full repository catalog.
