@@ -315,8 +315,10 @@ The following code will load the `Token` entity that the `Holder` entity was der
 
 ```typescript
 let holder = Holder.load('test-id')
-// Load the Token entities associated with a given holder
-let tokens = holder.tokens.load()
+if (holder != null) {
+  // Load the Token entities associated with a given holder
+  let tokens = holder.tokens.load()
+}
 ```
 
 #### Updating existing entities
@@ -338,7 +340,7 @@ transfer.amount = ...
 It is also possible to unset properties with one of the following two instructions:
 
 ```typescript
-transfer.from.unset()
+transfer.unset('from')
 transfer.from = null
 ```
 
@@ -360,13 +362,13 @@ entity.save()
 
 #### Removing entities from the store
 
-There is currently no way to remove an entity via the generated types. Instead, removing an entity requires passing the name of the entity type and the entity ID to `store.remove`:
+There is currently no way to remove an entity via the generated types. Instead, removing an entity requires passing the name of the entity type and the entity ID to `store.remove`. The ID must be a string, so convert a `Bytes` ID with `toHexString()`:
 
 ```typescript
 import { store } from '@graphprotocol/graph-ts'
 ...
 let id = event.transaction.hash
-store.remove('Transfer', id)
+store.remove('Transfer', id.toHexString())
 ```
 
 ### Ethereum API
@@ -512,7 +514,7 @@ import { ERC20Contract, Transfer as TransferEvent } from '../generated/ERC20Cont
 // Import the generated entity class
 import { Transfer } from '../generated/schema'
 
-export function handleTransfer(event: TransferEvent) {
+export function handleTransfer(event: TransferEvent): void {
   // Bind the contract to the address that emitted the event
   let contract = ERC20Contract.bind(event.address)
 
@@ -593,7 +595,7 @@ For more information:
 The native token balance of an address can be retrieved using the `ethereum` module. This feature is available from `apiVersion: 0.0.9` which is defined `subgraph.yaml`. The `getBalance()` retrieves the balance of the specified address as of the end of the block in which the event is triggered.
 
 ```typescript
-import { ethereum } from '@graphprotocol/graph-ts'
+import { Address, ethereum } from '@graphprotocol/graph-ts'
 
 let address = Address.fromString('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')
 let balance = ethereum.getBalance(address) // returns balance in BigInt
@@ -604,13 +606,13 @@ let balance = ethereum.getBalance(address) // returns balance in BigInt
 To check whether an address is a smart contract address or an externally owned address (EOA), use the `hasCode()` function from the `ethereum` module which will return `boolean`. This feature is available from `apiVersion: 0.0.9` which is defined `subgraph.yaml`.
 
 ```typescript
-import { ethereum } from '@graphprotocol/graph-ts'
+import { Address, ethereum } from '@graphprotocol/graph-ts'
 
 let contractAddr = Address.fromString('0x2E645469f354BB4F5c8a05B3b30A929361cf77eC')
-let isContract = ethereum.hasCode(contractAddr).inner // returns true
+let contractHasCode = ethereum.hasCode(contractAddr).inner // returns true
 
 let eoa = Address.fromString('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')
-let isContract = ethereum.hasCode(eoa).inner // returns false
+let eoaHasCode = ethereum.hasCode(eoa).inner // returns false
 ```
 
 ### Logging API
@@ -723,7 +725,7 @@ let data = ipfs.cat(hash)
 // Paths like `QmTkzDwWqPbnAh5YiV5VwcTLnGdwSNsNTn2aDxdXBFca7D/Makefile`
 // that include files in directories are also supported
 let path = 'QmTkzDwWqPbnAh5YiV5VwcTLnGdwSNsNTn2aDxdXBFca7D/Makefile'
-let data = ipfs.cat(path)
+let fileData = ipfs.cat(path)
 ```
 
 **Note:** `ipfs.cat` is not deterministic at the moment. If the file cannot be retrieved over the IPFS network before the request times out, it will return `null`. Due to this, it's always worth checking the result for `null`.
@@ -731,7 +733,7 @@ let data = ipfs.cat(path)
 It is also possible to process larger files in a streaming fashion with `ipfs.map`. The function expects the hash or path for an IPFS file, the name of a callback, and flags to modify its behavior:
 
 ```typescript
-import { JSONValue, Value } from '@graphprotocol/graph-ts'
+import { ipfs, JSONValue, Value } from '@graphprotocol/graph-ts'
 
 export function processItem(value: JSONValue, userData: Value): void {
   // See the JSONValue documentation for details on dealing
@@ -745,10 +747,10 @@ export function processItem(value: JSONValue, userData: Value): void {
   }
 
   // Callbacks can also created entities
-  let newItem = new Item(id)
+  let newItem = new Item(id.toString())
   newItem.title = title.toString()
-  newitem.parent = userData.toString() // Set parent to "parentId"
-  newitem.save()
+  newItem.parent = userData.toString() // Set parent to "parentId"
+  newItem.save()
 }
 
 // Put this inside an event handler in the mapping
@@ -809,45 +811,45 @@ When the type of a value is certain, it can be converted to a [built-in type](#b
 
 ### Type Conversions Reference
 
-| Source(s)            | Destination          | Conversion function          |
-| -------------------- | -------------------- | ---------------------------- |
-| Address              | Bytes                | none                         |
-| Address              | String               | s.toHexString()              |
-| BigDecimal           | String               | s.toString()                 |
-| BigInt               | BigDecimal           | s.toBigDecimal()             |
-| BigInt               | String (hexadecimal) | s.toHexString() or s.toHex() |
-| BigInt               | String (unicode)     | s.toString()                 |
-| BigInt               | Bytes                | s.fromBigInt()               |
-| BigInt               | i32                  | s.toI32()                    |
-| Boolean              | Boolean              | none                         |
-| Bytes (signed)       | BigInt               | BigInt.fromSignedBytes(s)    |
-| Bytes (unsigned)     | BigInt               | BigInt.fromUnsignedBytes(s)  |
-| Bytes                | String (hexadecimal) | s.toHexString() or s.toHex() |
-| Bytes                | String (unicode)     | s.toString()                 |
-| Bytes                | String (base58)      | s.toBase58()                 |
-| Bytes                | i32                  | s.toI32()                    |
-| Bytes                | u32                  | s.toU32()                    |
-| Bytes                | JSON                 | json.fromBytes(s)            |
-| int8                 | i32                  | none                         |
-| int32                | i32                  | none                         |
-| int32                | BigInt               | BigInt.fromI32(s)            |
-| uint24               | i32                  | none                         |
-| int64 - int256       | BigInt               | none                         |
-| uint32 - uint256     | BigInt               | none                         |
-| JSON                 | boolean              | s.toBool()                   |
-| JSON                 | i64                  | s.toI64()                    |
-| JSON                 | u64                  | s.toU64()                    |
-| JSON                 | f64                  | s.toF64()                    |
-| JSON                 | BigInt               | s.toBigInt()                 |
-| JSON                 | string               | s.toString()                 |
-| JSON                 | Array                | s.toArray()                  |
-| JSON                 | Object               | s.toObject()                 |
-| String               | Address              | Address.fromString(s)        |
-| Bytes                | Address              | Address.fromBytes(s)         |
-| String               | BigInt               | BigInt.fromString(s)         |
-| String               | BigDecimal           | BigDecimal.fromString(s)     |
-| String (hexadecimal) | Bytes                | Bytes.fromHexString(s)       |
-| String (UTF-8)       | Bytes                | Bytes.fromUTF8(s)            |
+| Source(s)            | Destination          | Conversion function                          |
+| -------------------- | -------------------- | -------------------------------------------- |
+| Address              | Bytes                | none                                         |
+| Address              | String               | s.toHexString()                              |
+| BigDecimal           | String               | s.toString()                                 |
+| BigInt               | BigDecimal           | s.toBigDecimal()                             |
+| BigInt               | String (hexadecimal) | s.toHexString() or s.toHex()                 |
+| BigInt               | String (unicode)     | s.toString()                                 |
+| BigInt               | Bytes                | Bytes.fromByteArray(ByteArray.fromBigInt(s)) |
+| BigInt               | i32                  | s.toI32()                                    |
+| Boolean              | Boolean              | none                                         |
+| Bytes (signed)       | BigInt               | BigInt.fromSignedBytes(s)                    |
+| Bytes (unsigned)     | BigInt               | BigInt.fromUnsignedBytes(s)                  |
+| Bytes                | String (hexadecimal) | s.toHexString() or s.toHex()                 |
+| Bytes                | String (unicode)     | s.toString()                                 |
+| Bytes                | String (base58)      | s.toBase58()                                 |
+| Bytes                | i32                  | s.toI32()                                    |
+| Bytes                | u32                  | s.toU32()                                    |
+| Bytes                | JSON                 | json.fromBytes(s)                            |
+| int8                 | i32                  | none                                         |
+| int32                | i32                  | none                                         |
+| int32                | BigInt               | BigInt.fromI32(s)                            |
+| uint24               | i32                  | none                                         |
+| int64 - int256       | BigInt               | none                                         |
+| uint32 - uint256     | BigInt               | none                                         |
+| JSON                 | boolean              | s.toBool()                                   |
+| JSON                 | i64                  | s.toI64()                                    |
+| JSON                 | u64                  | s.toU64()                                    |
+| JSON                 | f64                  | s.toF64()                                    |
+| JSON                 | BigInt               | s.toBigInt()                                 |
+| JSON                 | string               | s.toString()                                 |
+| JSON                 | Array                | s.toArray()                                  |
+| JSON                 | Object               | s.toObject()                                 |
+| String               | Address              | Address.fromString(s)                        |
+| Bytes                | Address              | Address.fromBytes(s)                         |
+| String               | BigInt               | BigInt.fromString(s)                         |
+| String               | BigDecimal           | BigDecimal.fromString(s)                     |
+| String (hexadecimal) | Bytes                | Bytes.fromHexString(s)                       |
+| String (UTF-8)       | Bytes                | Bytes.fromUTF8(s)                            |
 
 ### Data Source Metadata
 
@@ -921,7 +923,7 @@ dataSources:
 - `Bool`: Specifies a Boolean value (`true` or `false`).
 - `String`: Specifies a String value.
 - `Int`: Specifies a 32-bit integer.
-- `Int8`: Specifies an 8-bit integer.
+- `Int8`: Specifies an 8-byte (64-bit) signed integer.
 - `BigDecimal`: Specifies a decimal number. Must be quoted.
 - `Bytes`: Specifies a hexadecimal string.
 - `List`: Specifies a list of items. Each item needs to specify its type and data.
